@@ -152,7 +152,7 @@ def render(p, as_of):
     rect(0,0,840,808,BG,radius=16)
     # Native-inspired hierarchy: neutral chrome, one accent, no faux controls.
     rect(32,32,4,24,ACCENT,radius=2)
-    txt(48,48,"samuel / profile",13,500,ACCENT,MONO)
+    txt(48,48,"SamuelOliveiraMartel / Profile",13,500,ACCENT,MONO)
     txt(32,88,"Samuel Oliveira Martel",35,500,FG,DISPLAY)
     txt(32,116,"Software developer · Systems and tools",16,400,MUTED)
     txt(808,48,f"GitHub since {p['year']}",13,500,MUTED,SANS,"end")

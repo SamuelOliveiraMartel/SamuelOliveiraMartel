@@ -48,6 +48,8 @@ class ProfileTests(unittest.TestCase):
         root=ET.fromstring(svg)
         self.assertEqual(root.attrib["width"],"840")
         self.assertNotIn("profile / README.md",svg)
+        self.assertIn("SamuelOliveiraMartel / Profile",svg)
+        self.assertNotIn("samuel / profile",svg)
         self.assertIn("2026-01-02: 2 contributions",svg)
         self.assertIn("Monthly contributions",svg)
         self.assertIn("More activity",svg)
