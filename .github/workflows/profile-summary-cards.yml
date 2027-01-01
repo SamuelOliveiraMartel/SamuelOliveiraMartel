@@ -1,23 +1,53 @@
 name: GitHub-Profile-Summary-Cards
 
 on:
-  create:
-  push:
-  schedule: # execute every 24 hours
-    - cron: "* */24 * * *"
+  schedule:
+    - cron: "17 4 * * *"
   workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: profile-refresh
+  cancel-in-progress: false
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
-    name: generate-github-cards
-    permissions:
-      contents: write
-      
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v2
-      - uses: vn7n24fzkq/github-profile-summary-cards@release
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: master
+      - name: Verify aggregate privacy and renderer
+        run: python3 -B -m unittest discover -s tests
+      - name: Refresh purple Console
+        id: console
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 -B scripts/render_profile.py
+      - name: Refresh existing summary cards
+        uses: vn7n24fzkq/github-profile-summary-cards@b3a5e6338c3e18d17c57d7e5e14748681ae433b0 # existing release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           USERNAME: ${{ github.repository_owner }}
+          BRANCH_NAME: master
+          AUTO_PUSH: false
+      - name: Publish generated profile assets only
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- profile/console.svg profile-summary-card-output/
+          if git diff --cached --quiet; then
+            echo "No profile asset changes"
+          else
+            git commit -m "Refresh public profile activity"
+            git push origin HEAD:master
+          fi
+      - name: Report Console refresh failure
+        if: steps.console.outcome == 'failure'
+        run: exit 1
