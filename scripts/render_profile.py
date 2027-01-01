@@ -2,6 +2,8 @@
 import calendar
 import datetime as dt
 import html
+import hashlib
+import xml.etree.ElementTree as ET
 import json
 import os
 from pathlib import Path
@@ -78,70 +80,144 @@ def monthly_totals(days):
         totals[key]=totals.get(key,0)+count
     return sorted(totals.items())
 
-BG,FG,MUTED,ACCENT,CARD,LINE,SOFT = "#181620","#f3eef9","#c0b8cc","#bea5ff","#24212e","#3a3548","#393144"
-SANS="system-ui,-apple-system,Segoe UI,Helvetica,sans-serif"
+BG,FG,MUTED,ACCENT,CARD,LINE,SOFT = "#1c1c1e","#f5f5f7","#bcbcc2","#c1a9ed","#252527","#3b3b40","#343039"
+SANS="-apple-system,BlinkMacSystemFont,SF Pro Text,Segoe UI,Helvetica Neue,Arial,sans-serif"
+DISPLAY="Iowan Old Style,Georgia,Times New Roman,serif"
 MONO="Menlo,Consolas,monospace"
-SERIF="Georgia,serif"
+
+TECHNOLOGY_ICONS = (
+    ("Rust", "95a291d8887610d103704adcc5c5f2cbfa4c80a96f8e72b00531d5691beb67a8"),
+    ("Go", "36a745fe15584bf138d02ae6abcbdd155bc1cd4f4976634ad34861b2059db559"),
+    ("Python", "71493b4a732f0532b3a03a7a95da3ee11a65766367c8303b901ffbe7bf91a3a2"),
+    ("Swift", "46b6e4abd3ab12c589b8e276295f9439e2869bc4788d918efbc6e76147e8a06e"),
+    ("C#", "7093478d0888e22a224b6fa832da6c9ffd14c433de8bd14aab0c1cb50925f3ee"),
+    ("PostgreSQL", "f220a436258ed014c512ba4f9c0de6b9e5c2c4b55331a0a29f8c7a1a12c36443"),
+    ("GitHub", "3bf8cceead820aec50d4ee825a3fd02c5a1cd6665cc9cf4cbf3d9c8861a204bb"),
+    ("OpenAI (ChatGPT and Codex)", "01d158767c4eec0e47bd617e67759c33da0accd1438be1a8d29dfdb99ce87285"),
+)
+def technology_icons():
+    """Render pinned, self-contained marks; no external requests or scripts."""
+    source=Path(__file__).resolve().parents[1]/"profile"/"technology-icons.json"
+    rows=json.loads(source.read_text(encoding="utf-8"))
+    if len(rows)!=len(TECHNOLOGY_ICONS):
+        raise ValueError("Technology icon inventory changed")
+    namespace="http://www.w3.org/2000/svg"
+    ET.register_namespace("",namespace)
+    built=[]
+    for i,((name,want),row) in enumerate(zip(TECHNOLOGY_ICONS,rows)):
+        raw=row["svg"]
+        if row["name"]!=name or row["sha256"]!=want or hashlib.sha256(raw.encode()).hexdigest()!=want:
+            raise ValueError("Technology icon source changed")
+        root=ET.fromstring(raw)
+        allowed={"svg","path","g","linearGradient","radialGradient","stop","defs","circle","rect","title","desc"}
+        if root.tag!="{"+namespace+"}svg" or "viewBox" not in root.attrib:
+            raise ValueError("Invalid technology icon")
+        for node in root.iter():
+            if node.tag.rsplit("}",1)[-1] not in allowed:
+                raise ValueError("Unsupported SVG tag")
+            for k,v in node.attrib.items():
+                if k.rsplit("}",1)[-1].lower().startswith(("on","href")) or ("url(" in v and not re.fullmatch(r"url\(#[A-Za-z0-9_.-]+\)",v)):
+                    raise ValueError("Unsafe SVG attribute")
+        # Fixed source geometry, fixed position; only size and approved colors
+        # for monochrome icons change. The official Blossom retains its viewBox.
+        size=56 if i==7 else 30
+        root.set("x",str(432+44*i if i<7 else 732))
+        root.set("y",str(660 if i==7 else 673))
+        root.set("width",str(size));root.set("height",str(size))
+        color={"Rust":"#f5f5f7","Go":"#00ADD8","GitHub":"#f5f5f7"}.get(name)
+        if color:root.set("fill",color)
+        built.append(f'<g data-tool-icon="{html.escape(name,quote=True)}" role="img" aria-label="{html.escape(name,quote=True)}"><title>{html.escape(name)}</title>{ET.tostring(root,encoding="unicode")}</g>')
+    return "".join(built)
+
 def render(p, as_of):
-    a=['<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="950" viewBox="0 0 1200 950" role="img" aria-labelledby="title desc">']
-    a.append('<title id="title">Samuel Oliveira Martel — GitHub Console</title>')
-    a.append(f'<desc id="desc">{p["repos"]} public repositories, {p["total"]} calendar contributions in the last 365 days, {p["prs"]} visible pull requests, {p["issues"]} visible issues. Refreshed {as_of.isoformat()} UTC. Anonymous contribution counts only.</desc>')
-    def rect(x,y,w,h,fill,stroke="none",radius=0):
-        a.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{radius}" fill="{fill}" stroke="{stroke}"/>')
-    def line(x,y,x2,y2):
-        a.append(f'<path d="M{x} {y} L{x2} {y2}" stroke="{LINE}" fill="none"/>')
-    def txt(x,y,s,size=16,weight=400,fill=FG,font=SANS,anchor="start"):
-        a.append(f'<text x="{x}" y="{y}" font-family="{font}" font-size="{size}" font-weight="{weight}" fill="{fill}" text-anchor="{anchor}">{html.escape(str(s))}</text>')
-    def panel(x,y,w,h):rect(x,y,w,h,CARD,LINE,15)
-    def mono(x,y,s,size=14,anchor="start"):txt(x,y,s,size,650,ACCENT,MONO,anchor)
-    def title(x,y,s,size=26):txt(x,y,s,size,500,FG,SERIF)
-    rect(0,0,1200,950,BG)
-    panel(30,24,1140,203)
-    for i,col in enumerate(("#e2797a","#d9a84e","#62bd8b")):
-        a.append(f'<circle cx="{55+i*19}" cy="47" r="5.5" fill="{col}"/>')
-    txt(600,52,"profile / README.md",12,500,MUTED,MONO,"middle");line(30,68,1170,68)
-    mono(56,101,"❯ whoami",15);title(54,151,"Samuel Oliveira Martel",43)
-    txt(58,186,"Software development · Systems, data & automation",17,400,MUTED)
-    mono(58,208,f"Public profile  /  Member since {p['year']}",12)
-    panel(30,242,1140,105)
-    for i,(number,label) in enumerate(((p["repos"],"Public repositories"),(p["total"],"Contributions"),(p["prs"],"Visible pull requests"),(p["issues"],"Visible issues"))):
-        x=54+i*285;mono(x,298,f"{number:,}",36);txt(x,326,label,13,600)
-        if i<3:line(x+255,262,x+255,327)
-    panel(30,362,749,233);mono(54,394,"❯ contributions --calendar",16)
-    mono(751,394,"365 DAYS",11,"end")
-    max_count=max((n for _,n in p["days"]),default=0)
-    scale=["#393144","#514667","#78619d","#a78add","#bea5ff"]
+    a=['<svg xmlns="http://www.w3.org/2000/svg" width="840" height="808" viewBox="0 0 840 808" role="img" aria-labelledby="title desc">']
+    a.append('<title id="title">Samuel Oliveira Martel — GitHub profile</title>')
+    a.append(f'<desc id="desc">{p["repos"]} public repositories; {p["total"]} calendar contributions in 365 days, including {p["restricted"]} anonymized restricted contributions; {p["prs"]} visible pull requests and {p["issues"]} visible issues. Refreshed {as_of.isoformat()} UTC. Technology icons identify selected tools and languages. Daily and monthly marks contain accessible count labels.</desc>')
+    def rect(x,y,w,h,fill,stroke="none",radius=0,label=None):
+        tag=f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{radius}" fill="{fill}" stroke="{stroke}"'
+        a.append(tag+f'><title>{html.escape(label)}</title></rect>' if label else tag+'/>')
+    def line(x,y,x2,y2,stroke=LINE):
+        a.append(f'<path d="M{x} {y} L{x2} {y2}" stroke="{stroke}" fill="none"/>')
+    def txt(x,y,s,size=15,weight=400,fill=FG,font=SANS,anchor="start"):
+        a.append(f'<text x="{x}" y="{y}" font-family="{font}" font-size="{size}" font-weight="{weight}" font-variant-numeric="tabular-nums" fill="{fill}" text-anchor="{anchor}">{html.escape(str(s))}</text>')
+    def heading(x,y,s):txt(x,y,s,21,650)
+    def icon(kind,x,y):
+        # Purpose-built monochrome marks; labels remain the primary identifiers.
+        glyphs={
+            "calendar": '<rect x="1.5" y="3.5" width="13" height="11" rx="2"/><path d="M1.5 7h13M5 1.5v4M11 1.5v4"/>',
+            "repositories": '<path d="M4 4v8M4 8h5a3 3 0 0 0 3-3V4"/><circle cx="4" cy="3" r="1.5"/><circle cx="4" cy="13" r="1.5"/><circle cx="12" cy="3" r="1.5"/>',
+            "code": '<path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5M9.5 2l-3 12"/>',
+        }
+        a.append(f'<g data-icon="{kind}" aria-hidden="true" transform="translate({x} {y})" fill="none" stroke="{ACCENT}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">{glyphs[kind]}</g>')
+    rect(0,0,840,808,BG,radius=16)
+    # Native-inspired hierarchy: neutral chrome, one accent, no faux controls.
+    rect(32,32,4,24,ACCENT,radius=2)
+    txt(48,48,"samuel / profile",13,500,ACCENT,MONO)
+    txt(32,88,"Samuel Oliveira Martel",35,500,FG,DISPLAY)
+    txt(32,116,"Software developer · Systems and tools",16,400,MUTED)
+    txt(808,48,f"GitHub since {p['year']}",13,500,MUTED,SANS,"end")
+    line(32,136,808,136)
+    txt(32,160,"Contributions",14,550,MUTED)
+    txt(32,208,f"{p['total']:,}",43,650,ACCENT)
+    txt(32,232,"Past 365 days",13,400,MUTED)
+    txt(296,160,"Public repositories",14,550,MUTED)
+    txt(296,200,f"{p['repos']:,}",30,650)
+    txt(560,160,"Visible public activity",14,550,MUTED)
+    txt(560,200,f"{p['prs']:,} PRs · {p['issues']:,} issues",19,600)
+    txt(560,224,"Excludes private details",12,400,MUTED)
+    rect(32,248,776,200,CARD,radius=12)
+    icon("calendar",48,264);heading(72,280,"Contribution calendar")
+    txt(792,280,f"{p['days'][0][0].isoformat()} – {p['days'][-1][0].isoformat()}",12,400,MUTED,SANS,"end")
+    scale=["#38363c","#55466a","#76599a","#a182d0","#c1a9ed"]
+    peak=max(n for _,n in p["days"])
     start=p["days"][0][0];offset=(start.weekday()+1)%7
-    for i,(date,n) in enumerate(p["days"]):
-        j=i+offset;week,row=divmod(j,7);v=0 if n==0 else min(4,1+(n*3)//max(1,max_count))
-        rect(round(54+week*13.25,2),421+row*17,11,12,scale[v],radius=2)
-    txt(54,553,f"{start.isoformat()} – {p['days'][-1][0].isoformat()}",12,400,MUTED)
-    label=(f"{p['restricted']:,} anonymized restricted contributions" if p["restricted"] else "No anonymized restricted contributions returned")
-    txt(54,575,label,12,400,MUTED)
-    panel(794,362,376,233);mono(818,394,"❯ activity --monthly",15)
-    series=monthly_totals(p["days"]); peak=max(n for _,n in series)
-    txt(818,419,"Calendar-month totals",12,400,MUTED)
-    line(818,545,1146,545)
-    if peak:
-        for i,(_,n) in enumerate(series):
+    last_month=None;last_x=-100.0
+    for i,(day,n) in enumerate(p["days"]):
+        week,row=divmod(i+offset,7);x=48+week*14; y=312+row*14
+        value=0 if n==0 else min(4,1+(n*3)//max(1,peak))
+        rect(round(x,2),round(y,2),12,12,scale[value],radius=2,label=f"{day.isoformat()}: {n} contributions")
+        if day.month!=last_month:
+            if x-last_x>=29 and x<776:
+                txt(round(x,2),304,calendar.month_abbr[day.month],11,400,MUTED)
+                last_x=x
+            last_month=day.month
+    txt(48,432,f"{p['restricted']:,} anonymous private contributions" if p["restricted"] else "No anonymized private contributions returned",12,400,MUTED)
+    txt(600,432,"Less",11,400,MUTED)
+    for i,col in enumerate(scale):rect(636+i*14,420,12,12,col,radius=2)
+    txt(720,432,"More activity",11,400,MUTED)
+    heading(32,480,"Monthly contributions")
+    series=monthly_totals(p["days"]); peak_month=max(n for _,n in series)
+    x0=72;width=736;top=504;bottom=592
+    # Three gridlines and an origin; readable units without decorative axes.
+    step=1
+    if peak_month:
+        magnitude=10**max(0,len(str(peak_month))-1)
+        step=max(1,((peak_month+magnitude-1)//magnitude*magnitude+1)//2)
+    top_value=2*step
+    for i in range(3):
+        yy=bottom-i*(bottom-top)/2
+        line(x0,round(yy,2),808,round(yy,2))
+        txt(64,round(yy+4,2),f"{i*step:,}",11,400,MUTED,SANS,"end")
+    if peak_month:
+        for i,(month,n) in enumerate(series):
+            cell=width/len(series);h=(bottom-top)*n/top_value
             if n:
-                width=328/len(series);height=108*n/peak
-                rect(round(818+i*width+2,2),round(545-height,2),round(width-4,2),round(height,2),ACCENT,radius=3)
-        mono(1146,441,f"Peak {peak:,}",11,"end")
-    else:txt(982,493,"No contributions in this calendar period",12,400,MUTED,SANS,"middle")
-    txt(818,575,series[0][0],12,400,MUTED);txt(1146,575,series[-1][0],12,400,MUTED,SANS,"end")
-    panel(30,610,749,264);title(54,651,"Selected public work");mono(751,650,"02 / PUBLIC",11,"end");line(54,666,751,666)
+                rect(round(x0+i*cell+4,2),round(bottom-h,2),round(cell-8,2),round(h,2),ACCENT,radius=3,label=f"{month}: {n} contributions")
+            txt(round(x0+i*cell+cell/2,2),608,calendar.month_abbr[int(month[-2:])],11,400,MUTED,SANS,"middle")
+    else:
+        txt(440,552,"No contributions in this calendar period",13,400,MUTED,SANS,"middle")
+    line(32,624,808,624)
+    icon("repositories",32,640);heading(56,656,"Public work")
+    icon("code",432,640);heading(456,656,"Languages and tools")
     for i,(name,lang,fork) in enumerate(p["featured"]):
-        yy=707+i*86;mono(54,yy,f"{i+1:02d}",13);txt(95,yy,name if len(name)<=34 else name[:31]+"…",19,650)
-        txt(95,yy+25,("Public fork" if fork else "Public repository")+(f" · {lang}" if lang else ""),14,400,MUTED)
-        if i==0:line(54,751,751,751)
-    if not p["featured"]:txt(54,709,"No other public repositories returned",14,400,MUTED)
-    panel(794,610,376,264);title(818,651,"Toolbox")
-    for i,(n,tag) in enumerate((("Rust / Go","Systems"),("Swift / C#","Applications"),("Python / SQL","Data"),("GitHub / AI","Automation"))):
-        yy=699+i*45;txt(818,yy,n,15,650,FG,MONO);txt(1146,yy,tag,13,400,MUTED,SANS,"end")
-        if i<3:line(818,yy+13,1146,yy+13)
-    txt(30,902,f"Refreshed {as_of.isoformat()} UTC · GitHub calendar, public repositories and visible activity",13,500,MUTED)
-    txt(30,925,"Private contribution counts appear only if GitHub shares them anonymously. No private repository details.",12,400,MUTED)
+        yy=688+i*40
+        txt(32,yy,name if len(name)<=35 else name[:32]+"…",15,600)
+        txt(32,yy+16,("Fork" if fork else "Public repo")+(f" · {lang}" if lang else ""),12,400,MUTED)
+    if not p["featured"]:txt(32,688,"No other public repositories returned",13,400,MUTED)
+    a.append(technology_icons())
+    line(32,768,808,768)
+    txt(32,792,f"Updated {as_of.isoformat()} UTC",12,400,MUTED)
+    txt(808,792,"GitHub activity · public aggregates only",12,400,MUTED,SANS,"end")
     a.append("</svg>")
     return "".join(a)
 
@@ -174,4 +250,3 @@ def main():
     temp.replace(dest)
     print("Refreshed aggregate profile SVG")
 if __name__=="__main__":main()
-

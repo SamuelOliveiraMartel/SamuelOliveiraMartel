@@ -43,5 +43,64 @@ class ProfileTests(unittest.TestCase):
     def test_no_secret_query(self):
         from scripts.render_profile import QUERY
         self.assertNotIn("repositoryContributions",QUERY);self.assertNotIn("repositoriesContributedTo",QUERY);self.assertIn("privacy:PUBLIC",QUERY)
-if __name__=="__main__":unittest.main()
+    def test_console_is_readable_and_real_chart_labels(self):
+        svg=render(parse(),END)
+        root=ET.fromstring(svg)
+        self.assertEqual(root.attrib["width"],"840")
+        self.assertNotIn("profile / README.md",svg)
+        self.assertIn("2026-01-02: 2 contributions",svg)
+        self.assertIn("Monthly contributions",svg)
+        self.assertIn("More activity",svg)
 
+    def test_grid_spacing_and_chart_mark_bounds(self):
+        root=ET.fromstring(render(parse(),END))
+        ns="{http://www.w3.org/2000/svg}"
+        labels={node.text:node.attrib for node in root.iter(ns+"text")}
+        for name,x in (("Contributions","32"),("Public repositories","296"),
+                       ("Visible public activity","560"),("Public work","56"),
+                       ("Languages and tools","456")):
+            self.assertEqual(labels[name]["x"],x)
+        cells=[node for node in root.iter(ns+"rect")
+               if node.find(ns+"title") is not None and
+               len(node.find(ns+"title").text.split(":")[0])==10]
+        self.assertEqual(len(cells),365)
+        locations=set()
+        for cell in cells:
+            x,y,w,h=map(float,(cell.attrib["x"],cell.attrib["y"],cell.attrib["width"],cell.attrib["height"]))
+            self.assertTrue(48<=x and x+w<=792 and 312<=y and y+h<=408)
+            self.assertEqual((w,h),(12,12))
+            self.assertEqual((x-48)%14,0)
+            self.assertEqual((y-312)%14,0)
+            self.assertNotIn((x,y),locations)
+            locations.add((x,y))
+
+    def test_only_semantic_decorative_icons(self):
+        root=ET.fromstring(render(parse(),END))
+        icons=[node for node in root.iter() if "data-icon" in node.attrib]
+        self.assertEqual([node.attrib["data-icon"] for node in icons],
+                         ["calendar","repositories","code"])
+        self.assertTrue(all(node.attrib["aria-hidden"]=="true" for node in icons))
+
+    def test_technology_strip_has_eight_recognizable_accessible_marks(self):
+        root=ET.fromstring(render(parse(),END))
+        marks=[node for node in root.iter() if "data-tool-icon" in node.attrib]
+        self.assertEqual([node.attrib["data-tool-icon"] for node in marks],
+                         ["Rust","Go","Python","Swift","C#","PostgreSQL","GitHub",
+                          "OpenAI (ChatGPT and Codex)"])
+        for node in marks:
+            self.assertEqual(node.attrib["aria-label"],node.attrib["data-tool-icon"])
+            self.assertIsNotNone(node.find("{http://www.w3.org/2000/svg}svg"))
+        self.assertNotIn("Rust · Go",render(parse(),END))
+
+    def test_profile_copy_is_short_and_existing_stats_preserved(self):
+        from pathlib import Path
+        root=Path(__file__).resolve().parents[1]
+        readme=(root/"README.md").read_text()
+        self.assertNotIn("The Console refreshes daily",readme)
+        self.assertLess(len(readme),400)
+        self.assertIn("profile/statistics.md",readme)
+        details=(root/"profile/statistics.md").read_text()
+        self.assertEqual(details.count("../profile-summary-card-output/nord_dark/"),5)
+        self.assertIn("anonymized",details)
+
+if __name__=="__main__":unittest.main()
